@@ -21,6 +21,11 @@ START_EXPR = (
     '"Wolfram`AgentTools`StartMCPServer"][]'
 )
 
+# mcp-proxy 0.12.0 imports request_ctx, which the MCP Python SDK removed in
+# 2.0. Keep uvx from resolving that incompatible major version until
+# mcp-proxy supports it upstream.
+MCP_SDK_SPECIFIER = "mcp<2"
+
 
 def find_uvx() -> str:
     """Find uvx without assuming launch supervisors inherit a shell PATH."""
@@ -55,6 +60,8 @@ def build_command(config: WolfherdConfig) -> list[str]:
 
     command = [
         find_uvx(),
+        "--with",
+        MCP_SDK_SPECIFIER,
         "--from",
         f"mcp-proxy=={config.mcp_proxy_version}",
         "mcp-proxy",
