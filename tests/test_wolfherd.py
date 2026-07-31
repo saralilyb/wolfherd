@@ -67,6 +67,8 @@ class ServeCommandTests(unittest.TestCase):
         )
         command = build_command(cfg)
         self.assertEqual(command.count("--"), 1)
+        self.assertIn("--with", command)
+        self.assertIn("mcp<2", command)
         self.assertIn("mcp-proxy==0.12.0", command)
         self.assertIn("MCP_SERVER_NAME", command)
         self.assertIn("Wolfram", command)
