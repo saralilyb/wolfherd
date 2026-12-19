@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 
+from .auth import init_token
 from .clients import render_client
-from .config import load_config
+from .config import PROXY_VERSION, is_loopback, load_config
 from .doctor import doctor
+from .endpoint import socket_settings
 from .reset import reset
 from .serve import serve
 from .status import check_endpoint
@@ -25,6 +28,8 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("serve", help="run the shared MCP proxy in the foreground")
+
+    sub.add_parser("init-token", help="create a private local bearer file once")
 
     install_p = sub.add_parser(
         "install",
@@ -49,25 +54,39 @@ def _parser() -> argparse.ArgumentParser:
     doctor_p.add_argument(
         "--wolfram-smoke",
         action="store_true",
-        help="start Wolfram briefly to test command-line activation",
+        help="evaluate Prime[1000] through the running server",
     )
 
     client_p = sub.add_parser("client", help="print client config snippets")
     client_p.add_argument("client", choices=CLIENTS)
     client_p.add_argument("--url")
     client_p.add_argument("--name")
-    client_p.add_argument("--mcp-proxy-version", default="0.12.0")
+    client_p.add_argument("--mcp-proxy-version", default=PROXY_VERSION)
 
-    reset_p = sub.add_parser("reset", help='run ClearAll["Global`*"]')
+    reset_p = sub.add_parser("reset", help="clear symbols in one native session")
     reset_p.add_argument("--url")
+    reset_p.add_argument("--session", required=True)
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
-    config = load_config()
+    parser = _parser()
+    args = parser.parse_args(argv)
 
+    if args.command == "init-token":
+        try:
+            init_token()
+        except FileExistsError:
+            parser.error("token file already exists; refusing to overwrite it")
+        except (OSError, ValueError):
+            parser.error("cannot create private token file")
+        print("private token file created")
+        return 0
+    try:
+        config = load_config()
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.command == "serve":
         return serve(config)
     if args.command == "install":
@@ -86,6 +105,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "doctor":
         return doctor(smoke=args.wolfram_smoke)
     if args.command == "client":
+        try:
+            if socket_settings() is not None:
+                parser.error(
+                    "this upstream uses a private socket; connect through the broker"
+                )
+        except (OSError, ValueError):
+            parser.error("invalid Unix socket settings")
+        if not is_loopback(config.host) or args.url not in (None, config.url):
+            parser.error("client templates require the configured loopback URL")
+        if args.name and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", args.name):
+            parser.error("invalid client name")
+        if args.mcp_proxy_version != PROXY_VERSION:
+            parser.error("unsupported proxy version")
         print(
             render_client(
                 args.client,
@@ -97,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     if args.command == "reset":
-        return reset(args.url or config.url)
+        return reset(args.url or config.url, args.session)
 
     raise AssertionError(args.command)
 

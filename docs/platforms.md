@@ -1,7 +1,8 @@
 # Platform supervisors
 
-wolfherd has one client-facing surface and several install backends. The MCP
-endpoint should behave the same everywhere:
+Choose the [socket and credential settings](../README.md#install) before
+installation. A Unix socket provides a private local upstream. For standalone
+TCP installations the authenticated default endpoint is
 
 ```text
 http://127.0.0.1:8765/mcp
@@ -100,8 +101,7 @@ Preferred bridges:
 1. A stdio shim launched by the client that relays to Windows loopback without
    spawning Wolfram.
 2. An authenticated reverse proxy bound to a WSL-reachable interface.
-3. A private-network ACL plus `WOLFHERD_ALLOW_REMOTE=1`, only when you accept
-   the remote-code-execution boundary.
+
 
 Generate the stdio shim config with:
 
@@ -109,8 +109,8 @@ Generate the stdio shim config with:
 bin/wolfherd client stdio-shim --url http://127.0.0.1:8765/mcp
 ```
 
-When the client is inside WSL and the broker is on Windows, replace the URL with
-a Windows-reachable loopback/host address proven on that machine.
+For a broker on Windows, run the shim on the Windows side or use the broker’s
+authenticated client bridge. Keep the bearer off unencrypted networks.
 
 If Hermes directly launches a Windows `.exe` stdio server from WSL, add
 `WSL_INTEROP: ${WSL_INTEROP}` to that server's `env` block. Hermes filters stdio

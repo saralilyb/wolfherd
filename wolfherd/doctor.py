@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
-import os
-import shutil
-import subprocess
-import sys
 
 from .config import (
-    WolfherdConfig,
     detect_platform,
     discover_wsl_interop,
     is_wsl,
@@ -38,42 +34,6 @@ def _exists_or_on_path(command: str) -> bool:
     return shutil.which(command) is not None
 
 
-def _wolfram_smoke(config: WolfherdConfig, timeout: int) -> Check:
-    command = [
-        config.paths.wolfram_bin,
-        "-run",
-        "Print[2+2]; Exit[]",
-        "-noinit",
-        "-noprompt",
-    ]
-    env = None
-    if needs_wsl_interop(config.paths.wolfram_bin):
-        interop = discover_wsl_interop()
-        if not interop:
-            return Check("wolfram smoke", False, "WSL_INTEROP not available")
-        env = os.environ.copy()
-        env["WSL_INTEROP"] = interop
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=env,
-        )
-    except FileNotFoundError:
-        return Check("wolfram smoke", False, "Wolfram binary not found")
-    except subprocess.TimeoutExpired:
-        return Check("wolfram smoke", False, f"timed out after {timeout}s")
-
-    output = (result.stdout + result.stderr).strip().replace("\r", "")
-    if result.returncode == 0 and "4" in output:
-        return Check("wolfram smoke", True, "2+2 evaluated successfully")
-    if not output:
-        output = f"exit code {result.returncode} with no output"
-    return Check("wolfram smoke", False, output[:500])
-
-
 def run_checks(smoke: bool = False) -> list[Check]:
     config = load_config()
     checks: list[Check] = []
@@ -97,34 +57,24 @@ def run_checks(smoke: bool = False) -> list[Check]:
             )
         )
 
-    endpoint = check_endpoint(config.url)
-    checks.append(Check("endpoint", True, endpoint.detail))
+    try:
+        build_command(config)
+    except (OSError, ValueError) as exc:
+        checks.append(Check("proxy pin", False, str(exc)))
+    else:
+        checks.append(Check("proxy pin", True, config.mcp_proxy_version))
 
-    if smoke:
-        checks.append(_wolfram_smoke(config, timeout=25))
-
-    command = build_command(config)
-    checks.append(Check("serve command", True, " ".join(command)))
+    endpoint = check_endpoint(config.url, action="smoke" if smoke else "ready")
+    checks.append(Check("live evaluator", endpoint.ok, endpoint.detail))
     return checks
 
 
 def render_doctor(smoke: bool = False) -> str:
-    lines = [check.render() for check in run_checks(smoke=smoke)]
-    if not smoke:
-        lines.append(
-            "[info] wolfram smoke skipped; use --wolfram-smoke to start a "
-            "kernel and test activation"
-        )
-    return "\n".join(lines) + "\n"
+    return "\n".join(check.render() for check in run_checks(smoke)) + "\n"
 
 
 def doctor(smoke: bool = False) -> int:
-    checks = run_checks(smoke=smoke)
+    checks = run_checks(smoke)
     for check in checks:
         print(check.render())
-    if not smoke:
-        print(
-            "[info] wolfram smoke skipped; use --wolfram-smoke to start a "
-            "kernel and test activation"
-        )
     return 0 if all(check.ok for check in checks) else 1

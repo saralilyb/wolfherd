@@ -1,8 +1,6 @@
-// Claude Code/Desktop — under the top-level "mcpServers" object.
-// REPLACE the existing stdio "Wolfram" block with this. Keep the key named
-// "Wolfram" so existing permission rules keep matching.
-
+// Trusted standalone TCP only. Inject the environment placeholder privately.
 "Wolfram": {
   "type": "http",
-  "url": "http://127.0.0.1:8765/mcp"
+  "url": "http://127.0.0.1:8765/mcp",
+  "headers": {"Authorization": "Bearer ${MCP_PROXY_AUTH_TOKEN}"}
 }

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import os
 import shlex
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from .config import detect_platform, repo_root
 
@@ -76,6 +76,7 @@ def _launchctl(args: list[str]) -> subprocess.CompletedProcess[bytes]:
 
     return subprocess.run(
         ["launchctl", *args],
+        check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -116,7 +117,7 @@ def install_macos(dry_run: bool = False) -> None:
                 file=sys.stderr,
             )
     _run(["launchctl", "bootstrap", domain, str(dest)], dry_run=dry_run)
-    print(f"wolfherd loaded; endpoint http://127.0.0.1:8765/mcp")
+    print("wolfherd loaded. Use wolfherd status to verify readiness.")
 
 
 def _systemd_content() -> str:
@@ -146,7 +147,7 @@ def install_linux(dry_run: bool = False) -> None:
         ["systemctl", "--user", "enable", "--now", f"{LABEL}.service"],
         dry_run=dry_run,
     )
-    print(f"wolfherd loaded; endpoint http://127.0.0.1:8765/mcp")
+    print("wolfherd loaded. Use wolfherd status to verify readiness.")
 
 
 def _windows_install_script() -> str:

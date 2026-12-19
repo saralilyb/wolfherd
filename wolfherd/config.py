@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import os
 import platform as platform_mod
 import shutil
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 
-LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+PROXY_VERSION = "0.15.2"
+LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,8 @@ class WolfherdConfig:
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}/mcp"
+        host = "[::1]" if self.host == "::1" else self.host
+        return f"http://{host}:{self.port}/mcp"
 
 
 def detect_platform() -> str:
@@ -201,16 +203,22 @@ def load_config(platform_name: str | None = None) -> WolfherdConfig:
             defaults.wolfram_localbase,
         ),
     )
+    try:
+        port = int(os.environ.get("WOLFHERD_PORT", "8765"))
+    except ValueError:
+        raise ValueError("invalid WOLFHERD_PORT") from None
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid WOLFHERD_PORT")
     return WolfherdConfig(
         host=os.environ.get("WOLFHERD_HOST", "127.0.0.1"),
-        port=int(os.environ.get("WOLFHERD_PORT", "8765")),
+        port=port,
         paths=paths,
-        mcp_proxy_version=os.environ.get("MCP_PROXY_VERSION", "0.12.0"),
+        mcp_proxy_version=os.environ.get("MCP_PROXY_VERSION", PROXY_VERSION),
         license_mode=os.environ.get(
             "WOLFHERD_LICENSE_MODE",
             "existing_desktop_single_kernel",
         ),
-        state_model=os.environ.get("WOLFHERD_STATE_MODEL", "global"),
+        state_model="native",
         init=os.environ.get("WOLFHERD_INIT", ""),
         allow_remote=os.environ.get("WOLFHERD_ALLOW_REMOTE", "") == "1",
     )

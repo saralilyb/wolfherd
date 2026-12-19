@@ -6,12 +6,13 @@ from unittest.mock import patch
 from wolfherd import supervisors
 from wolfherd.clients import render_claude, render_hermes, render_stdio_shim
 from wolfherd.config import (
+    WolfherdConfig,
+    WolframPaths,
     defaults_for_platform,
     is_loopback,
     needs_wsl_interop,
 )
 from wolfherd.serve import build_command
-from wolfherd.config import WolfherdConfig, WolframPaths
 
 
 class ClientRenderingTests(unittest.TestCase):
@@ -27,7 +28,7 @@ class ClientRenderingTests(unittest.TestCase):
 
     def test_stdio_shim_does_not_spawn_wolfram(self):
         text = render_stdio_shim("http://127.0.0.1:8765/mcp")
-        self.assertIn("mcp-proxy==0.12.0", text)
+        self.assertIn("mcp-proxy==0.15.2", text)
         self.assertNotIn("wolfram.exe", text)
         self.assertNotIn("StartMCPServer", text)
 
@@ -35,7 +36,7 @@ class ClientRenderingTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_loopback_guard_values(self):
         self.assertTrue(is_loopback("127.0.0.1"))
-        self.assertTrue(is_loopback("localhost"))
+        self.assertFalse(is_loopback("localhost"))
         self.assertFalse(is_loopback("0.0.0.0"))
 
     def test_windows_defaults_use_user_profile_paths(self):
@@ -49,6 +50,11 @@ class ConfigTests(unittest.TestCase):
 
 
 class ServeCommandTests(unittest.TestCase):
+    def setUp(self):
+        config = patch("wolfherd.serve.socket_settings", return_value=None)
+        config.start()
+        self.addCleanup(config.stop)
+
     def test_build_command_uses_one_stdio_backend(self):
         cfg = WolfherdConfig(
             host="127.0.0.1",
@@ -59,17 +65,17 @@ class ServeCommandTests(unittest.TestCase):
                 wolfram_userbase="/Users/sara/Library/Wolfram",
                 wolfram_localbase="/Users/sara/Library/Wolfram/Objects",
             ),
-            mcp_proxy_version="0.12.0",
+            mcp_proxy_version="0.15.2",
             license_mode="existing_desktop_single_kernel",
-            state_model="global",
+            state_model="native",
             init="",
             allow_remote=False,
         )
         command = build_command(cfg)
         self.assertEqual(command.count("--"), 1)
-        self.assertIn("--with", command)
-        self.assertIn("mcp<2", command)
-        self.assertIn("mcp-proxy==0.12.0", command)
+        self.assertIn("--with-requirements", command)
+        self.assertTrue(any(s.endswith("proxy-requirements.txt") for s in command))
+        self.assertIn("mcp-proxy==0.15.2", command)
         self.assertIn("MCP_SERVER_NAME", command)
         self.assertIn("Wolfram", command)
         self.assertIn("-run", command)
@@ -79,9 +85,9 @@ class ServeCommandTests(unittest.TestCase):
             host="127.0.0.1",
             port=8765,
             paths=WolframPaths(wolfram_bin="/mnt/c/Wolfram/wolfram.exe"),
-            mcp_proxy_version="0.12.0",
+            mcp_proxy_version="0.15.2",
             license_mode="existing_desktop_single_kernel",
-            state_model="global",
+            state_model="native",
             init="",
             allow_remote=False,
         )

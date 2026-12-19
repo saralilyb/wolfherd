@@ -4,6 +4,7 @@ set -eu
 
 REPO=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
 PYTHON=${PYTHON:-python3}
-PYTHONPATH=$REPO${PYTHONPATH:+:$PYTHONPATH}
+cd "$REPO"
+PYTHONPATH=$REPO
 export PYTHONPATH
-exec "$PYTHON" -m wolfherd.cli "$@"
+exec "$PYTHON" -P -m wolfherd.cli "$@"

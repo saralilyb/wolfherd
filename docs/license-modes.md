@@ -21,7 +21,7 @@ Operational rules:
 - Keep `kernel_pool=1`.
 - Keep parallel subkernels off unless your license has subprocess capacity.
 - Run as the user whose Wolfram product is activated.
-- Use `bin/wolfherd doctor --wolfram-smoke` before installing.
+- Use `bin/wolfherd doctor --wolfram-smoke` after the supervised service starts.
 
 This mode does not create extra entitlement. If the GUI is open and wolfherd is
 open, they may still consume separate controlling-process seats.
@@ -50,12 +50,8 @@ In this mode, wolfherd can eventually grow from one kernel to a licensed pool,
 but the pool size must follow the purchased controlling-process and subprocess
 limits.
 
-## State models
+## Native sessions
 
-`WOLFHERD_STATE_MODEL=global` is the current implementation. All clients share
-`Global`` because the official Wolfram MCP server is proxied as one stateful
-backend. `bin/wolfherd reset` clears that shared state.
-
-`WOLFHERD_STATE_MODEL=namespace` is planned. It will require a broker layer that
-wraps evaluator calls in leased Wolfram contexts and can clean up one client
-namespace without clearing everyone else.
+Wolfherd uses AgentTools' native session IDs. Calls share a controlling process
+while each session gets its own context. Reuse the ID returned by the evaluator
+to continue. See the [reset limits](../README.md#sessions).

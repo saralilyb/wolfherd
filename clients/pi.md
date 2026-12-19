@@ -1,28 +1,23 @@
-# pi and stdio-only clients
+# Stdio-only clients
 
-pi was not wired to Wolfram MCP when this repo was created, so it was not part
-of the original license-seat contention.
-
-If a client cannot speak HTTP MCP natively, use a stdio shim. The shim relays to
-the shared HTTP endpoint and does not spawn Wolfram:
+For a trusted standalone TCP client, use a stdio shim with an injected bearer.
+Clients governed by a broker should connect to the broker with their own
+credentials. The upstream bearer belongs only to the broker and Wolfherd.
 
 ```yaml
 command: uvx
+env:
+  API_ACCESS_TOKEN: "${MCP_PROXY_AUTH_TOKEN}"
 args:
+  - --with
+  - mcp==1.30.0
   - --from
-  - mcp-proxy==0.12.0
+  - mcp-proxy==0.15.2
   - mcp-proxy
   - --transport
   - streamablehttp
   - http://127.0.0.1:8765/mcp
 ```
 
-Generate this with:
-
-```sh
-bin/wolfherd client stdio-shim
-```
-
-Do not point any stdio-only client at the old per-agent Wolfram launcher. That
-spawns a fresh controlling kernel and reintroduces the license contention this
-repo exists to remove.
+Generate the current template with `bin/wolfherd client stdio-shim`.
+The shim relays to the shared kernel without starting another Wolfram instance.

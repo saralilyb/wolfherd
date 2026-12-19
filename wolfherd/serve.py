@@ -2,29 +2,24 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
+from .auth import bearer
 from .config import (
+    PROXY_VERSION,
     WolfherdConfig,
     discover_wsl_interop,
     is_loopback,
     load_config,
     needs_wsl_interop,
 )
+from .endpoint import socket_settings
 
-START_EXPR = (
-    'PacletSymbol["Wolfram/AgentTools",'
-    '"Wolfram`AgentTools`StartMCPServer"][]'
-)
-
-# mcp-proxy 0.12.0 imports request_ctx, which the MCP Python SDK removed in
-# 2.0. Keep uvx from resolving that incompatible major version until
-# mcp-proxy supports it upstream.
-MCP_SDK_SPECIFIER = "mcp<2"
+START_EXPR = 'PacletSymbol["Wolfram/AgentTools","Wolfram`AgentTools`StartMCPServer"][]'
 
 
 def find_uvx() -> str:
@@ -55,28 +50,53 @@ def _env_args(config: WolfherdConfig) -> list[str]:
     return out
 
 
+def proxy_environment() -> list[str]:
+    return [
+        find_uvx(),
+        "--with-requirements",
+        str(Path(__file__).with_name("proxy-requirements.txt").resolve()),
+        "--from",
+        f"mcp-proxy=={PROXY_VERSION}",
+    ]
+
+
 def build_command(config: WolfherdConfig) -> list[str]:
     """Build the mcp-proxy command line without executing it."""
 
+    if config.mcp_proxy_version != PROXY_VERSION:
+        raise ValueError(f"authenticated mode requires mcp-proxy {PROXY_VERSION}")
+    endpoint = socket_settings()
+    runner = ["mcp-proxy"]
+    if endpoint is not None:
+        if config.host != "127.0.0.1":
+            raise ValueError("Unix sockets require a numeric IPv4 loopback Host")
+        worker = Path(__file__).with_name("_unix.py").resolve()
+        runner = [
+            "python",
+            "-I",
+            "-B",
+            str(worker),
+            str(endpoint.path),
+            str(endpoint.gid if endpoint.gid is not None else -1),
+        ]
     command = [
-        find_uvx(),
-        "--with",
-        MCP_SDK_SPECIFIER,
-        "--from",
-        f"mcp-proxy=={config.mcp_proxy_version}",
-        "mcp-proxy",
+        *proxy_environment(),
+        *runner,
         "--host",
         config.host,
         "--port",
         str(config.port),
     ]
     command.extend(_env_args(config))
+    init = config.init.rstrip()
+    if init and not init.endswith(";"):
+        init += ";"
     command.extend(
         [
             "--",
             config.paths.wolfram_bin,
             "-run",
-            f"{config.init}{START_EXPR}",
+            f"{init}{START_EXPR}",
             "-noinit",
             "-noprompt",
         ]
@@ -85,7 +105,7 @@ def build_command(config: WolfherdConfig) -> list[str]:
 
 
 def ensure_safe_bind(config: WolfherdConfig) -> None:
-    """Refuse unauthenticated arbitrary-code endpoints on routable hosts."""
+    """Refuse accidental arbitrary-code endpoints on routable hosts."""
 
     if is_loopback(config.host) or config.allow_remote:
         return
@@ -94,7 +114,7 @@ def ensure_safe_bind(config: WolfherdConfig) -> None:
         file=sys.stderr,
     )
     print(
-        "  The evaluator is arbitrary local code execution with no auth.",
+        "  The evaluator is arbitrary local code execution even with authentication.",
         file=sys.stderr,
     )
     print(
@@ -134,7 +154,16 @@ def serve(config: WolfherdConfig | None = None) -> int:
     cfg = config or load_config()
     ensure_safe_bind(cfg)
     ensure_wsl_interop(cfg)
-    command = build_command(cfg)
-    if os.name == "posix":
-        os.execvp(command[0], command)
-    return subprocess.call(command)
+    try:
+        command = build_command(cfg)
+        env = dict(os.environ, MCP_PROXY_AUTH_TOKEN=bearer())
+    except (OSError, ValueError) as exc:
+        print(f"wolfherd: {exc}", file=sys.stderr)
+        return 1
+    try:
+        if os.name == "posix":
+            os.execvpe(command[0], command, env)
+        return subprocess.call(command, env=env)
+    except OSError:
+        print("wolfherd: unable to launch uvx", file=sys.stderr)
+        return 1
